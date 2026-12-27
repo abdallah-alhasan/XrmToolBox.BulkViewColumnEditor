@@ -50,7 +50,58 @@ internal static class Program
         Check(Edit(EditOperation.Move, "emailaddress1", position: 100).Changed && Cells(Edit(EditOperation.Move, "emailaddress1", position: 100)).Last() == "emailaddress1", "clamp move to last");
         TestWriteBatch();
         TestTemplate();
+        TestReleaseFeatures();
         Console.WriteLine(count + " tests passed.");
+    }
+
+    private static void TestReleaseFeatures()
+    {
+        var template = new TemplateFile { EntityName = "contact", Mode = TemplateMode.ReplaceExact, KeepExistingWidths = false,
+            Columns = new List<TemplateColumn> { new TemplateColumn { LogicalName = "fullname", Width = 250 },
+                new TemplateColumn { LogicalName = "telephone1", Width = 90 } } };
+        var templatePath = Path.Combine(Path.GetTempPath(), "BulkViewTemplate-test-" + Guid.NewGuid().ToString("N") + ".xml");
+        var resultsPath = Path.Combine(Path.GetTempPath(), "BulkViewResults-test-" + Guid.NewGuid().ToString("N") + ".csv");
+        try
+        {
+            template.SaveNew(templatePath);
+            var saved = TemplateFile.Load(templatePath, "contact", new[] { "fullname", "telephone1", "emailaddress1" });
+            Check(saved.Mode == TemplateMode.ReplaceExact && !saved.KeepExistingWidths &&
+                saved.Columns.Select(x => x.LogicalName).SequenceEqual(new[] { "fullname", "telephone1" }) &&
+                saved.Columns.Select(x => x.Width).SequenceEqual(new[] { 250, 90 }), "portable template round-trip preserves order, widths, mode");
+            bool rejected = false;
+            try { TemplateFile.Load(templatePath, "account", new[] { "fullname", "telephone1" }); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "template rejects wrong entity");
+            rejected = false;
+            try { TemplateFile.Load(templatePath, "contact", new[] { "fullname" }); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "template rejects missing schema fields");
+            rejected = false;
+            try { template.SaveNew(templatePath); } catch (IOException) { rejected = true; }
+            Check(rejected, "template does not overwrite existing file");
+            var original = Sample();
+            var result = ViewXmlEditor.PreviewTemplate(original, template.Columns, template.Mode, template.KeepExistingWidths, "contactid", "fullname");
+            var comparison = LayoutComparison.Create(original.LayoutXml, result.LayoutXml);
+            Check(comparison.Before.Any(x => x.Name == "emailaddress1" && x.Change == "Removed") &&
+                comparison.After.Any(x => x.Name == "telephone1" && x.Change == "Added"), "layout comparison identifies added and removed fields");
+            Check(comparison.After.Any(x => x.Name == "fullname" && x.Change == "Resized"), "layout comparison identifies resized fields");
+            var move = Edit(EditOperation.Move, "emailaddress1", position: 0);
+            Check(LayoutComparison.Create(original.LayoutXml, move.LayoutXml).After.Any(x => x.Name == "emailaddress1" && x.Change == "Moved"),
+                "layout comparison identifies moved fields");
+            Check(ResultExport.Csv("a,b\"c") == "\"a,b\"\"c\"", "CSV quoting handles commas and quotes");
+            Check(ResultExport.Csv(" =1+1") == "\"' =1+1\"", "CSV neutralizes formula-like values");
+            ResultExport.SaveNew(resultsPath, new[] { new ResultRow { ViewName = "A, B", ViewType = "savedquery", EntityName = "contact",
+                Status = "Applied", Detail = "Verified" } });
+            var csv = File.ReadAllText(resultsPath);
+            Check(csv.Contains("View name,View type,Entity,Status,Result") && csv.Contains("\"A, B\",\"savedquery\",\"contact\",\"Applied\",\"Verified\"") &&
+                !csv.Contains("<fetch"), "result export contains readable operation fields, no view XML");
+            rejected = false;
+            try { ResultExport.SaveNew(resultsPath, new ResultRow[0]); } catch (IOException) { rejected = true; }
+            Check(rejected, "result export does not overwrite existing file");
+        }
+        finally
+        {
+            if (File.Exists(templatePath)) File.Delete(templatePath);
+            if (File.Exists(resultsPath)) File.Delete(resultsPath);
+        }
     }
 
     private static void TestTemplate()

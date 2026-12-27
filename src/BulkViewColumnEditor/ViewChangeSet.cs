@@ -154,6 +154,7 @@ namespace BulkViewColumnEditor
     public sealed class WriteResult
     {
         public ViewChange Change { get; set; }
+        public bool IsRestore { get; set; }
         public string Status { get; set; }
         public string Detail { get; set; }
     }
@@ -185,7 +186,7 @@ namespace BulkViewColumnEditor
             var results = new List<WriteResult>();
             foreach (var change in batch.Changes)
             {
-                var result = new WriteResult { Change = change };
+                var result = new WriteResult { Change = change, IsRestore = restore };
                 results.Add(result);
                 var expectedFetch = restore ? change.ProposedFetch : change.OriginalFetch;
                 var expectedLayout = restore ? change.ProposedLayout : change.OriginalLayout;

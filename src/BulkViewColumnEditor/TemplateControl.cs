@@ -23,6 +23,7 @@ namespace BulkViewColumnEditor
     // Ordered selection UI. Editing the template never writes anything to CRM.
     internal sealed class TemplateControl : UserControl
     {
+        private string entityName;
         private List<FieldChoice> fields = new List<FieldChoice>();
         private readonly ListBox available = new ListBox
         { Dock = DockStyle.Fill, SelectionMode = SelectionMode.MultiExtended, HorizontalScrollbar = true, IntegralHeight = false };
@@ -41,6 +42,8 @@ namespace BulkViewColumnEditor
         private readonly Button down = ButtonOf("Move down");
         private readonly Button clear = ButtonOf("Clear template");
         private readonly Button paste = ButtonOf("Paste ordered list");
+        private readonly Button save = ButtonOf("Save template");
+        private readonly Button load = ButtonOf("Load template...");
         private bool filling;
         public event EventHandler TemplateChanged;
         public TemplateMode Mode => ((TemplateModeChoice)mode.SelectedItem).Value;
@@ -62,7 +65,7 @@ namespace BulkViewColumnEditor
             outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(outer);
             var options = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
-            options.Controls.AddRange(new Control[] { TextLabel("Mode"), mode, TextLabel("Search fields"), filter, keepWidths, paste });
+            options.Controls.AddRange(new Control[] { TextLabel("Mode"), mode, TextLabel("Search fields"), filter, keepWidths, paste, save, load });
             outer.Controls.Add(options, 0, 0);
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
@@ -94,6 +97,8 @@ namespace BulkViewColumnEditor
             down.Click += (s, e) => MoveRows(1);
             clear.Click += (s, e) => { selected.Rows.Clear(); RefreshAvailable(); Notify(); };
             paste.Click += (s, e) => PasteOrderedList();
+            save.Click += (s, e) => SaveTemplate();
+            load.Click += (s, e) => LoadTemplate();
             selected.CellValueChanged += (s, e) => { if (!filling) Notify(); };
             selected.CellValidating += (s, e) =>
             {
@@ -105,8 +110,9 @@ namespace BulkViewColumnEditor
             };
         }
 
-        public void SetFields(IEnumerable<FieldChoice> values, bool preserveTemplate)
+        public void SetFields(IEnumerable<FieldChoice> values, bool preserveTemplate, string logicalEntityName = null)
         {
+            entityName = logicalEntityName;
             var previous = preserveTemplate ? ReadItems(false) : new List<TemplateItem>();
             fields = (values ?? Enumerable.Empty<FieldChoice>()).ToList();
             var normalized = new List<TemplateItem>();
@@ -216,6 +222,51 @@ namespace BulkViewColumnEditor
         {
             var item = items[left]; items[left] = items[right]; items[right] = item;
             var flag = selectedFlags[left]; selectedFlags[left] = selectedFlags[right]; selectedFlags[right] = flag;
+        }
+
+        private void SaveTemplate()
+        {
+            if (string.IsNullOrEmpty(entityName)) return;
+            try
+            {
+                var template = new TemplateFile { EntityName = entityName, Mode = Mode, KeepExistingWidths = KeepWidths, Columns = Snapshot() };
+                template.Validate();
+                using (var dialog = new SaveFileDialog
+                {
+                    Title = "Save portable column template", Filter = "Column template (*.xml)|*.xml",
+                    DefaultExt = "xml", AddExtension = true, FileName = "ColumnTemplate_" + entityName + ".xml"
+                })
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    template.SaveNew(dialog.FileName);
+                    MessageBox.Show(this, "Template saved. It contains field logical names and layout settings only.", "Template", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                }
+            }
+            catch (Exception ex) { MessageBox.Show(this, ex.Message, "Save template", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        private void LoadTemplate()
+        {
+            if (string.IsNullOrEmpty(entityName)) return;
+            using (var dialog = new OpenFileDialog { Title = "Load column template", Filter = "Column template (*.xml)|*.xml", CheckFileExists = true })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try
+                {
+                    var template = TemplateFile.Load(dialog.FileName, entityName, fields.Select(f => f.LogicalName));
+                    var items = template.Columns.Select(c => new TemplateItem
+                    {
+                        Field = fields.Single(f => Same(f.LogicalName, c.LogicalName)), Width = c.Width
+                    }).ToList();
+                    // Only replace the current template after all fields have been validated.
+                    mode.SelectedItem = mode.Items.Cast<TemplateModeChoice>().Single(m => m.Value == template.Mode);
+                    keepWidths.Checked = template.KeepExistingWidths;
+                    SetItems(items);
+                    RefreshAvailable();
+                    Notify();
+                }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, "Load template", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            }
         }
 
         private void PasteOrderedList()

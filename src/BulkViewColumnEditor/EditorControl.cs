@@ -32,6 +32,9 @@ namespace BulkViewColumnEditor
         private readonly Button apply = new Button { Text = "Apply ready changes", AutoSize = true };
         private readonly Button restore = new Button { Text = "Restore backup", AutoSize = true };
         private readonly Button publish = new Button { Text = "Publish entity...", AutoSize = true };
+        private readonly Button exportResults = new Button { Text = "Export results (CSV)", AutoSize = true, Enabled = false };
+        private readonly ComparisonControl comparison = new ComparisonControl();
+        private Dictionary<string, string> labels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> pendingSystemPublish = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private List<EditResult> pending = new List<EditResult>();
         private readonly DataGridView views = Grid();
@@ -50,11 +53,11 @@ namespace BulkViewColumnEditor
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.Absolute, 255));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            page.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
-            page.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(page);
-            var headline = new Label { Text = "Bulk View Column Editor  |  v0.3.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
+            var headline = new Label { Text = "Bulk View Column Editor  |  v0.4.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
             page.Controls.Add(headline, 0, 0);
             entities.Width = 290;
             attributes.Width = 250;
@@ -77,7 +80,7 @@ namespace BulkViewColumnEditor
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = 95, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Editable", Width = 80, ReadOnly = true });
             views.CurrentCellDirtyStateChanged += (s, e) => { if (views.IsCurrentCellDirty) views.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            page.Controls.Add(Bar(previewTemplate, apply, restore, publish, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
+            page.Controls.Add(Bar(previewTemplate, apply, restore, publish, exportResults, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
             page.Controls.Add(views, 0, 4);
             changes.ReadOnly = true;
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
@@ -85,7 +88,12 @@ namespace BulkViewColumnEditor
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Result", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(changes);
-            split.Panel2.Controls.Add(xmlPreview);
+            var detailTabs = new TabControl { Dock = DockStyle.Fill };
+            var layoutTab = new TabPage("Column comparison");
+            var xmlTab = new TabPage("Raw XML");
+            layoutTab.Controls.Add(comparison); xmlTab.Controls.Add(xmlPreview);
+            detailTabs.TabPages.AddRange(new[] { layoutTab, xmlTab });
+            split.Panel2.Controls.Add(detailTabs);
             page.Controls.Add(split, 0, 5);
             page.Controls.Add(status, 0, 6);
             changes.SelectionChanged += (s, e) => ShowXml();
@@ -101,6 +109,7 @@ namespace BulkViewColumnEditor
             apply.Click += (s, e) => ExecuteMethod(ApplyPreview);
             restore.Click += (s, e) => ExecuteMethod(RestoreBackup);
             publish.Click += (s, e) => ExecuteMethod(PublishSelectedEntity);
+            exportResults.Click += (s, e) => ExportResults();
             operations.SelectedIndexChanged += (s, e) => { ClearResults(); UpdateControls(); };
             attributes.SelectedIndexChanged += (s, e) => ClearResults();
             views.CellValueChanged += (s, e) => ClearResults();
@@ -161,7 +170,8 @@ namespace BulkViewColumnEditor
                     if (e.Error != null) { Error(e.Error); return; }
                     current = (EntityViews)e.Result;
                     attributes.DataSource = current.Fields;
-                    templateEditor.SetFields(current.Fields, true);
+                    labels = current.Fields.GroupBy(x => x.LogicalName, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First().Label, StringComparer.OrdinalIgnoreCase);
+                    templateEditor.SetFields(current.Fields, true, current.EntityName);
                     foreach (var view in current.Views)
                     {
                         var index = views.Rows.Add(false, view.Name, view.RecordType == "savedquery" ? "System" : "Personal", view.Customizable ? "Yes" : "No");
@@ -227,15 +237,47 @@ namespace BulkViewColumnEditor
             var written = changes.CurrentRow?.Tag as WriteResult;
             if (written != null)
             {
+                var matchingLabels = entities.SelectedItem is FieldChoice selectedEntity &&
+                    string.Equals(selectedEntity.LogicalName, written.Change.EntityName, StringComparison.OrdinalIgnoreCase) ? labels : null;
+                comparison.ShowLayouts(written.IsRestore ? written.Change.ProposedLayout : written.Change.OriginalLayout,
+                    written.IsRestore ? written.Change.OriginalLayout : written.Change.ProposedLayout, matchingLabels);
                 xmlPreview.Text = written.Status + ": " + written.Detail + "\r\n\r\nORIGINAL FETCHXML\r\n" + written.Change.OriginalFetch +
                     "\r\n\r\nPROPOSED FETCHXML\r\n" + written.Change.ProposedFetch +
                     "\r\n\r\nORIGINAL LAYOUTXML\r\n" + written.Change.OriginalLayout +
                     "\r\n\r\nPROPOSED LAYOUTXML\r\n" + written.Change.ProposedLayout;
                 return;
             }
+            if (result == null) comparison.ResetComparison(); else comparison.ShowLayouts(result.Original.LayoutXml, result.LayoutXml, labels);
             xmlPreview.Text = result == null ? "" :
                 "ORIGINAL FETCHXML\r\n" + result.Original.FetchXml + "\r\n\r\nPROPOSED FETCHXML\r\n" + result.FetchXml +
                 "\r\n\r\nORIGINAL LAYOUTXML\r\n" + result.Original.LayoutXml + "\r\n\r\nPROPOSED LAYOUTXML\r\n" + result.LayoutXml;
+        }
+
+        private void ExportResults()
+        {
+            if (busy || changes.Rows.Count == 0) return;
+            var rows = new List<ResultRow>();
+            foreach (DataGridViewRow row in changes.Rows)
+            {
+                if (row.Tag is EditResult edit)
+                    rows.Add(new ResultRow { ViewName = edit.Original.Name, ViewType = edit.Original.RecordType,
+                        EntityName = edit.Original.EntityName, Status = edit.Status, Detail = edit.Detail });
+                else if (row.Tag is WriteResult write)
+                    rows.Add(new ResultRow { ViewName = write.Change.Name, ViewType = write.Change.Type,
+                        EntityName = write.Change.EntityName, Status = write.Status, Detail = write.Detail });
+            }
+            if (rows.Count == 0) return;
+            using (var dialog = new SaveFileDialog
+            {
+                Title = "Export current preview or operation results", Filter = "CSV file (*.csv)|*.csv",
+                DefaultExt = "csv", AddExtension = true,
+                FileName = "BulkViewResults_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".csv"
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { ResultExport.SaveNew(dialog.FileName, rows); status.Text = "Exported " + rows.Count + " results to " + dialog.FileName; }
+                catch (Exception ex) { Error(ex); }
+            }
         }
 
         private void ApplyPreview()
@@ -371,8 +413,8 @@ namespace BulkViewColumnEditor
 
         private void SetBusy(bool value) { busy = value; UpdateControls(); }
         private void Error(Exception ex) { status.Text = "Error: " + ex.Message; }
-        private void ResetViews(bool clearTemplate = true) { current = null; views.Rows.Clear(); attributes.DataSource = null; if (clearTemplate) templateEditor.SetFields(new List<FieldChoice>(), false); ClearResults(); }
-        private void ClearResults() { pending.Clear(); changes.Rows.Clear(); xmlPreview.Clear(); apply.Enabled = false; }
+        private void ResetViews(bool clearTemplate = true) { current = null; views.Rows.Clear(); attributes.DataSource = null; if (clearTemplate) { templateEditor.SetFields(new List<FieldChoice>(), false); labels.Clear(); } ClearResults(); }
+        private void ClearResults() { pending.Clear(); changes.Rows.Clear(); xmlPreview.Clear(); comparison.ResetComparison(); apply.Enabled = false; exportResults.Enabled = false; }
         private void UpdateControls()
         {
             loadEntities.Enabled = !busy;
@@ -393,6 +435,7 @@ namespace BulkViewColumnEditor
             apply.Enabled = !busy && Service != null && current != null && pending.Count > 0;
             restore.Enabled = !busy && Service != null;
             publish.Enabled = !busy && Service != null && entities.SelectedItem is FieldChoice selected && pendingSystemPublish.Contains(selected.LogicalName);
+            exportResults.Enabled = !busy && changes.Rows.Count > 0;
         }
 
         private static ComboBox DropDown() => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
