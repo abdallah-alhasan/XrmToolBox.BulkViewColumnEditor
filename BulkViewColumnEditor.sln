@@ -1,0 +1,24 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BulkViewColumnEditor", "src\BulkViewColumnEditor\BulkViewColumnEditor.csproj", "{272C1F8B-8F58-4027-8650-CADBE3ABEC29}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "BulkViewColumnEditor.Tests", "tests\BulkViewColumnEditor.Tests\BulkViewColumnEditor.Tests.csproj", "{139B133B-0CE8-46C6-ACA8-035D77DDF9BF}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{272C1F8B-8F58-4027-8650-CADBE3ABEC29}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{272C1F8B-8F58-4027-8650-CADBE3ABEC29}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{272C1F8B-8F58-4027-8650-CADBE3ABEC29}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{272C1F8B-8F58-4027-8650-CADBE3ABEC29}.Release|Any CPU.Build.0 = Release|Any CPU
+		{139B133B-0CE8-46C6-ACA8-035D77DDF9BF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{139B133B-0CE8-46C6-ACA8-035D77DDF9BF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{139B133B-0CE8-46C6-ACA8-035D77DDF9BF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{139B133B-0CE8-46C6-ACA8-035D77DDF9BF}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal
