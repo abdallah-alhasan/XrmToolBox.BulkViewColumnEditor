@@ -14,7 +14,7 @@
     <iconUrl>https://raw.githubusercontent.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor/main/assets/icon.png</iconUrl>
     <readme>README.md</readme>
     <requireLicenseAcceptance>false</requireLicenseAcceptance>
-    <releaseNotes>Initial release: ordered column templates, bulk replace/append/remove, visual layout comparison, CSV results, mandatory backups, conditional restore and explicit publication. Verify in a development environment; Dataverse Online live compatibility not yet confirmed.</releaseNotes>
+    <releaseNotes>Initial release: ordered column templates, bulk replace/append/remove, visual layout comparison, CSV results, mandatory backups, conditional restore, explicit publication and a scrollable layout for smaller windows. Verify in a development environment; Dataverse Online live compatibility not yet confirmed.</releaseNotes>
     <copyright>Copyright 2026 Abdallah Alhasan</copyright>
     <tags>XrmToolBox Dynamics365 Dataverse CRM Views Customization</tags>
     <dependencies>

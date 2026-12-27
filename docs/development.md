@@ -21,6 +21,14 @@ dotnet build BulkViewColumnEditor.sln -c Release "-p:XrmToolBoxHome=C:\path\to\X
 
 Copy only the plugin DLL, not the CRM SDK or XrmToolBox dependencies, into the appropriate XrmToolBox plugin folder. Close/restart the application before replacing the DLL.
 
+For a disconnected WinForms layout smoke test using the installed XrmToolBox assemblies (no CRM calls):
+
+```powershell
+.\scripts\test-layout.ps1 -XrmToolBoxHome "C:\path\to\XrmToolBox"
+```
+
+The test covers large, short and narrow window sizes, enlarged fonts, shrinking and restoring the same window, template button bounds, both scroll directions, and usable result/comparison grids. Repeat the resize check inside the real XrmToolBox host.
+
 ## Live DEV validation checklist
 
 1. Connect to a development environment. Open the tool and load entities, then load views.

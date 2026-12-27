@@ -48,54 +48,110 @@ namespace BulkViewColumnEditor
         public EditorControl()
         {
             Dock = DockStyle.Fill;
-            var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(8) };
+            // Use a real scrolling viewport rather than docking the entire page into the
+            // available area. A dock-filled table compresses its percentage rows to zero
+            // when the host is short, hiding the comparison and status controls.
+            var viewport = new Panel { Name = "EditorViewport", Dock = DockStyle.Fill, AutoScroll = true, TabStop = false };
+            var page = new TableLayoutPanel { Name = "EditorPage", Anchor = AnchorStyles.Top | AnchorStyles.Left,
+                ColumnCount = 1, RowCount = 8, Padding = new Padding(8) };
+            page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 255));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 320));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            page.RowStyles.Add(new RowStyle(SizeType.Percent, 38));
-            page.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 28));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 26));
+            page.RowStyles.Add(new RowStyle(SizeType.Percent, 46));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            Controls.Add(page);
+            viewport.Controls.Add(page);
+            Controls.Add(viewport);
             var headline = new Label { Text = "Bulk View Column Editor  |  v" + typeof(EditorControl).Assembly.GetName().Version.ToString(3), Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
             page.Controls.Add(headline, 0, 0);
             entities.Width = 290;
             attributes.Width = 250;
             operations.Width = 104;
             operations.DataSource = Enum.GetValues(typeof(EditOperation));
-            page.Controls.Add(Bar(loadEntities, Caption("Entity"), entities, loadViews, selectAll, selectSystem, clearSelection), 0, 1);
+            var entityBar = Bar(loadEntities, Caption("Entity"), entities, loadViews, selectAll, selectSystem, clearSelection);
+            page.Controls.Add(entityBar, 0, 1);
             templateTab.Controls.Add(templateEditor);
-            singleTab.Controls.Add(Bar(Caption("Column"), attributes, Caption("Operation"), operations,
-                Caption("Width (px)"), width, Caption("Position (0 = last)"), position, preview));
+            var singleBar = Bar(Caption("Column"), attributes, Caption("Operation"), operations,
+                Caption("Width (px)"), width, Caption("Position (0 = last)"), position, preview);
+            singleTab.Controls.Add(singleBar);
             editorTabs.TabPages.AddRange(new[] { templateTab, singleTab });
             editorTabs.SelectedTab = templateTab;
             page.Controls.Add(editorTabs, 0, 2);
-            editorTabs.SelectedIndexChanged += (s, e) =>
-            {
-                page.RowStyles[2].Height = editorTabs.SelectedTab == templateTab ? 255 : 90;
-                ClearResults(); UpdateControls();
-            };
+            views.Name = "ViewList";
             views.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Use", HeaderText = "", Width = 35, ReadOnly = false });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View name", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = 95, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Editable", Width = 80, ReadOnly = true });
             views.CurrentCellDirtyStateChanged += (s, e) => { if (views.IsCurrentCellDirty) views.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            page.Controls.Add(Bar(previewTemplate, apply, restore, publish, exportResults, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
+            var actionBar = Bar(previewTemplate, apply, restore, publish, exportResults, Caption("System views are saved unpublished; personal views take effect immediately."));
+            page.Controls.Add(actionBar, 0, 3);
             page.Controls.Add(views, 0, 4);
             changes.ReadOnly = true;
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 95 });
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Result", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
-            var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
-            split.Panel1.Controls.Add(changes);
-            var detailTabs = new TabControl { Dock = DockStyle.Fill };
+            changes.Name = "ResultList";
+            page.Controls.Add(changes, 0, 5);
+            var detailTabs = new TabControl { Name = "ResultDetails", Dock = DockStyle.Fill };
             var layoutTab = new TabPage("Column comparison");
             var xmlTab = new TabPage("Raw XML");
             layoutTab.Controls.Add(comparison); xmlTab.Controls.Add(xmlPreview);
             detailTabs.TabPages.AddRange(new[] { layoutTab, xmlTab });
-            split.Panel2.Controls.Add(detailTabs);
-            page.Controls.Add(split, 0, 5);
-            page.Controls.Add(status, 0, 6);
+            page.Controls.Add(detailTabs, 0, 6);
+            status.Name = "EditorStatus";
+            page.Controls.Add(status, 0, 7);
+
+            bool fitting = false;
+            int ScalePixels(int pixels) => (int)Math.Ceiling(pixels * Math.Max(1.0, Math.Max(DeviceDpi / 96.0, Font.Height / 13.0)));
+            int RowHeight(Control control, int innerWidth) => control.GetPreferredSize(new Size(Math.Max(1, innerWidth - control.Margin.Horizontal), 0)).Height + control.Margin.Vertical;
+            int FitHeight(int contentWidth)
+            {
+                int innerWidth = Math.Max(1, contentWidth - page.Padding.Horizontal);
+                status.MaximumSize = new Size(Math.Max(1, innerWidth - status.Margin.Horizontal), 0);
+                int tabChrome = Math.Max(ScalePixels(34), editorTabs.ItemSize.Height + ScalePixels(12));
+                int editorHeight = editorTabs.SelectedTab == templateTab
+                    ? templateEditor.MinimumContentHeight(Math.Max(1, innerWidth - ScalePixels(20)))
+                    : RowHeight(singleBar, innerWidth - ScalePixels(20));
+                page.RowStyles[2].Height = editorHeight + tabChrome + editorTabs.Margin.Vertical;
+                return page.Padding.Vertical + RowHeight(headline, innerWidth) + RowHeight(entityBar, innerWidth) +
+                    (int)page.RowStyles[2].Height + RowHeight(actionBar, innerWidth) +
+                    RowHeight(status, innerWidth) + ScalePixels(570);
+            }
+            void FitPage()
+            {
+                if (fitting || IsDisposed) return;
+                fitting = true;
+                try
+                {
+                    int availableWidth = Math.Max(1, viewport.Width);
+                    int availableHeight = Math.Max(1, viewport.Height);
+                    int minWidth = ScalePixels(900);
+                    int contentWidth = Math.Max(minWidth, availableWidth);
+                    int contentHeight = FitHeight(contentWidth);
+                    // Reserve the scrollbar's width only if the page cannot fit vertically.
+                    bool needsVerticalScroll = contentHeight > availableHeight ||
+                        (contentWidth > availableWidth && contentHeight > availableHeight - SystemInformation.HorizontalScrollBarHeight);
+                    if (needsVerticalScroll)
+                    {
+                        contentWidth = Math.Max(minWidth, availableWidth - SystemInformation.VerticalScrollBarWidth);
+                        contentHeight = FitHeight(contentWidth);
+                    }
+                    int usableWidth = availableWidth - (needsVerticalScroll ? SystemInformation.VerticalScrollBarWidth : 0);
+                    int usableHeight = availableHeight - (contentWidth > usableWidth ? SystemInformation.HorizontalScrollBarHeight : 0);
+                    var desired = new Size(contentWidth, Math.Max(contentHeight, Math.Max(1, usableHeight)));
+                    if (page.Size != desired) page.Size = desired;
+                    if (viewport.AutoScrollMinSize != desired) viewport.AutoScrollMinSize = desired;
+                }
+                finally { fitting = false; }
+            }
+            viewport.Resize += (s, e) => FitPage();
+            FontChanged += (s, e) => FitPage();
+            DpiChangedAfterParent += (s, e) => FitPage();
+            status.TextChanged += (s, e) => FitPage();
+            editorTabs.SelectedIndexChanged += (s, e) => { ClearResults(); UpdateControls(); FitPage(); };
             changes.SelectionChanged += (s, e) => ShowXml();
             loadEntities.Click += (s, e) => ExecuteMethod(ReadEntities);
             loadViews.Click += (s, e) => ExecuteMethod(ReadViews);
@@ -116,6 +172,7 @@ namespace BulkViewColumnEditor
             width.ValueChanged += (s, e) => ClearResults();
             position.ValueChanged += (s, e) => ClearResults();
             UpdateControls();
+            FitPage();
         }
 
         public override void UpdateConnection(IOrganizationService newService, ConnectionDetail detail, string actionName, object parameter)

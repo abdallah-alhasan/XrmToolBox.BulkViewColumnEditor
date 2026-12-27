@@ -44,6 +44,9 @@ namespace BulkViewColumnEditor
         private readonly Button paste = ButtonOf("Paste ordered list");
         private readonly Button save = ButtonOf("Save template");
         private readonly Button load = ButtonOf("Load template...");
+        private readonly FlowLayoutPanel options = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        private readonly TableLayoutPanel commands = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 5, Margin = new Padding(3), Padding = new Padding(0) };
         private bool filling;
         public event EventHandler TemplateChanged;
         public TemplateMode Mode => ((TemplateModeChoice)mode.SelectedItem).Value;
@@ -64,21 +67,28 @@ namespace BulkViewColumnEditor
             outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             outer.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             Controls.Add(outer);
-            var options = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
             options.Controls.AddRange(new Control[] { TextLabel("Mode"), mode, TextLabel("Search fields"), filter, keepWidths, paste, save, load });
             outer.Controls.Add(options, 0, 0);
 
             var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2 };
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
-            body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 140));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
             body.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             body.Controls.Add(TextLabel("Available fields (Ctrl / Shift for multiple)"), 0, 0);
             body.Controls.Add(TextLabel("Ordered template"), 2, 0);
             body.Controls.Add(available, 0, 1);
-            var commands = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
-            foreach (var button in new[] { add, remove, up, down, clear }) { button.Width = 125; commands.Controls.Add(button); }
+            // Size the command column to its labels, not an arbitrary width. The page
+            // scrolls as a whole, so the five actions never need a tiny nested scrollbar.
+            commands.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            int commandRow = 0;
+            foreach (var button in new[] { add, remove, up, down, clear })
+            {
+                button.Dock = DockStyle.Fill;
+                commands.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                commands.Controls.Add(button, 0, commandRow++);
+            }
             body.Controls.Add(commands, 1, 1);
 
             selected.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "#", Width = 36, ReadOnly = true, SortMode = DataGridViewColumnSortMode.NotSortable });
@@ -108,6 +118,15 @@ namespace BulkViewColumnEditor
                 row.ErrorText = valid ? "" : "Width must be between 20 and 1000 pixels.";
                 e.Cancel = !valid;
             };
+        }
+
+        internal int MinimumContentHeight(int availableWidth)
+        {
+            double scale = Math.Max(1.0, Math.Max(DeviceDpi / 96.0, Font.Height / 13.0));
+            int Scaled(int pixels) => (int)Math.Ceiling(pixels * scale);
+            int optionsHeight = options.GetPreferredSize(new Size(Math.Max(1, availableWidth - Scaled(20)), 0)).Height + options.Margin.Vertical;
+            int commandHeight = commands.GetPreferredSize(Size.Empty).Height + commands.Margin.Vertical;
+            return optionsHeight + Math.Max(Scaled(190), commandHeight) + Scaled(48);
         }
 
         public void SetFields(IEnumerable<FieldChoice> values, bool preserveTemplate, string logicalEntityName = null)
@@ -315,7 +334,7 @@ namespace BulkViewColumnEditor
 
         private void Notify() { if (!filling) TemplateChanged?.Invoke(this, EventArgs.Empty); }
         private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-        private static Button ButtonOf(string text) => new Button { Text = text, Height = 27, AutoSize = false };
+        private static Button ButtonOf(string text) => new Button { Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, MinimumSize = new Size(0, 27) };
         private static Label TextLabel(string text) => new Label { Text = text, AutoSize = true, Margin = new Padding(4, 6, 3, 3) };
     }
 }

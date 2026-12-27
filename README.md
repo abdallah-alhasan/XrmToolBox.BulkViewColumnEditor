@@ -12,6 +12,7 @@ An XrmToolBox plugin for bulk adding, removing, repositioning and resizing colum
 - Preview template and single-column add, remove, move and resize operations.
 - Save and load portable templates (entity and ordered logical field names, widths and mode; no CRM credentials or view queries).
 - Compare before and target layouts side by side, with added/removed/moved/resized indicators, or inspect the raw XML.
+- Scroll the entire workspace at small window sizes, with horizontal scrolling only when needed and fully accessible template actions.
 - Export preview and update/restore results to CSV.
 - Skip unsupported or non-customizable views.
 - Preserve filters, sorting, existing relationships and unchanged layout cells.
