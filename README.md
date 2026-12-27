@@ -2,22 +2,29 @@
 
 An XrmToolBox plugin for bulk adding, removing, repositioning and resizing columns across Dynamics 365 views without replacing existing layouts, filters or sorting.
 
-**Development status:** v0.1.0, read-only preview milestone. No changes are saved or published to CRM yet.
+**Development status:** v0.2.0, controlled-update development build. The read-only preview was exercised in Dynamics 365 CE 9.1 on-premises; the write-back and restore workflows require live DEV validation before public release.
 
-## Features in this milestone
+## Features
 
-- Load entity and attribute metadata.
-- Select multiple active public and accessible personal views.
-- Preview add, remove, move and resize operations.
+- Load entity and attribute metadata, active public and accessible personal views.
+- Preview add, remove, move and resize operations across selected views.
 - Compare original and proposed FetchXML and LayoutXML.
-- Safely skip unsupported or non-customizable views.
+- Skip unsupported or non-customizable views.
 - Preserve filters, sorting, existing relationships and unchanged layout cells.
+- Require a new XML backup before any updates.
+- Check the latest saved definition before every write; stop an individual update if it has changed since preview.
+- Verify updates, report individual outcomes, and restore from a backup only when the current definition matches the proposed definition.
+- Save system views without automatic publication; explicit entity publication includes a warning about unrelated customizations.
 
-See [development and validation](docs/development.md) for build instructions, integration tests and the next milestone.
+## Important limitations
 
-## Planned
+- Do not use against production until the change and restore workflows have been verified in a test environment.
+- System view publication affects all pending customizations for the selected entity. Personal views can change immediately.
+- Stale-definition checks are best effort, not an atomic lock. Coordinate with other customizers.
+- Backups contain CRM view configuration; keep them in an appropriate secure location and never commit them to source control.
+- Distinct/aggregate and special system views are not supported in the initial release.
 
-Explicit write-back with a backup and stale-view checks, rollback, user-controlled publishing, compatibility testing, and NuGet/XrmToolBox Tool Library packaging.
+See [development and validation](docs/development.md) for build instructions and the integration test checklist.
 
 ## Author and license
 

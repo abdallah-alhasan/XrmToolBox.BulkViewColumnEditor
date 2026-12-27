@@ -5,9 +5,9 @@
     <LangVersion>7.3</LangVersion>
     <AssemblyName>AbdallahAlhasan.BulkViewColumnEditor</AssemblyName>
     <RootNamespace>BulkViewColumnEditor</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Company>Abdallah Alhasan</Company>
-    <Description>Preview bulk column edits across Dynamics 365 views.</Description>
+    <Description>Safely preview and apply bulk column edits across Dynamics 365 views.</Description>
     <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
   </PropertyGroup>
   <ItemGroup>

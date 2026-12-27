@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using McTools.Xrm.Connection;
@@ -22,6 +23,11 @@ namespace BulkViewColumnEditor
         private readonly Button selectAll = new Button { Text = "Select all", AutoSize = true };
         private readonly Button clearSelection = new Button { Text = "Clear", AutoSize = true };
         private readonly Button preview = new Button { Text = "Preview changes", AutoSize = true };
+        private readonly Button apply = new Button { Text = "Apply ready changes", AutoSize = true };
+        private readonly Button restore = new Button { Text = "Restore backup", AutoSize = true };
+        private readonly Button publish = new Button { Text = "Publish entity...", AutoSize = true };
+        private readonly HashSet<string> pendingSystemPublish = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private List<EditResult> pending = new List<EditResult>();
         private readonly DataGridView views = Grid();
         private readonly DataGridView changes = Grid();
         private readonly TextBox xmlPreview = new TextBox { ReadOnly = true, Multiline = true, ScrollBars = ScrollBars.Both, WordWrap = false, Dock = DockStyle.Fill, Font = new Font("Consolas", 9) };
@@ -33,7 +39,8 @@ namespace BulkViewColumnEditor
         public EditorControl()
         {
             Dock = DockStyle.Fill;
-            var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(8) };
+            var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(8) };
+            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -41,7 +48,7 @@ namespace BulkViewColumnEditor
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(page);
-            var headline = new Label { Text = "Bulk View Column Editor  •  Preview build", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
+            var headline = new Label { Text = "Bulk View Column Editor  |  v0.2.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
             page.Controls.Add(headline, 0, 0);
             entities.Width = 290;
             attributes.Width = 250;
@@ -55,7 +62,8 @@ namespace BulkViewColumnEditor
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = 95, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Editable", Width = 80, ReadOnly = true });
             views.CurrentCellDirtyStateChanged += (s, e) => { if (views.IsCurrentCellDirty) views.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            page.Controls.Add(views, 0, 3);
+            page.Controls.Add(Bar(apply, restore, publish, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
+            page.Controls.Add(views, 0, 4);
             changes.ReadOnly = true;
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 95 });
@@ -63,8 +71,8 @@ namespace BulkViewColumnEditor
             var split = new SplitContainer { Dock = DockStyle.Fill, Orientation = Orientation.Horizontal };
             split.Panel1.Controls.Add(changes);
             split.Panel2.Controls.Add(xmlPreview);
-            page.Controls.Add(split, 0, 4);
-            page.Controls.Add(status, 0, 5);
+            page.Controls.Add(split, 0, 5);
+            page.Controls.Add(status, 0, 6);
             changes.SelectionChanged += (s, e) => ShowXml();
             loadEntities.Click += (s, e) => ExecuteMethod(ReadEntities);
             loadViews.Click += (s, e) => ExecuteMethod(ReadViews);
@@ -72,6 +80,9 @@ namespace BulkViewColumnEditor
             selectAll.Click += (s, e) => SetSelection(true);
             clearSelection.Click += (s, e) => SetSelection(false);
             preview.Click += (s, e) => Preview();
+            apply.Click += (s, e) => ExecuteMethod(ApplyPreview);
+            restore.Click += (s, e) => ExecuteMethod(RestoreBackup);
+            publish.Click += (s, e) => ExecuteMethod(PublishSelectedEntity);
             operations.SelectedIndexChanged += (s, e) => { ClearResults(); UpdateControls(); };
             attributes.SelectedIndexChanged += (s, e) => ClearResults();
             views.CellValueChanged += (s, e) => ClearResults();
@@ -84,6 +95,7 @@ namespace BulkViewColumnEditor
         {
             base.UpdateConnection(newService, detail, actionName, parameter);
             connectionGeneration++;
+            pendingSystemPublish.Clear();
             entities.DataSource = null;
             ResetViews();
             status.Text = "Connection changed. Load entities.";
@@ -154,6 +166,7 @@ namespace BulkViewColumnEditor
             var operation = (EditOperation)operations.SelectedItem;
             var results = chosen.Select(v => ViewXmlEditor.Preview(v, field.LogicalName, operation,
                 (int)width.Value, (int)position.Value, current.PrimaryId, current.PrimaryName)).ToList();
+            pending = results.Where(r => r.Changed).ToList();
             foreach (var result in results)
             {
                 int row = changes.Rows.Add(result.Original.Name, result.Status, result.Detail);
@@ -164,14 +177,148 @@ namespace BulkViewColumnEditor
                 results.Count(r => r.Status == "Skipped") + " skipped. No CRM records modified.";
             if (changes.Rows.Count > 0) changes.CurrentCell = changes.Rows[0].Cells[0];
             ShowXml();
+            UpdateControls();
         }
 
         private void ShowXml()
         {
             var result = changes.CurrentRow?.Tag as EditResult;
+            var written = changes.CurrentRow?.Tag as WriteResult;
+            if (written != null)
+            {
+                xmlPreview.Text = written.Status + ": " + written.Detail + "\r\n\r\nORIGINAL FETCHXML\r\n" + written.Change.OriginalFetch +
+                    "\r\n\r\nPROPOSED FETCHXML\r\n" + written.Change.ProposedFetch +
+                    "\r\n\r\nORIGINAL LAYOUTXML\r\n" + written.Change.OriginalLayout +
+                    "\r\n\r\nPROPOSED LAYOUTXML\r\n" + written.Change.ProposedLayout;
+                return;
+            }
             xmlPreview.Text = result == null ? "" :
                 "ORIGINAL FETCHXML\r\n" + result.Original.FetchXml + "\r\n\r\nPROPOSED FETCHXML\r\n" + result.FetchXml +
                 "\r\n\r\nORIGINAL LAYOUTXML\r\n" + result.Original.LayoutXml + "\r\n\r\nPROPOSED LAYOUTXML\r\n" + result.LayoutXml;
+        }
+
+        private void ApplyPreview()
+        {
+            if (busy || Service == null || current == null || pending.Count == 0) return;
+            var ready = pending.ToList();
+            var entity = current.EntityName;
+            var systemCount = ready.Count(r => r.Original.RecordType == "savedquery");
+            var personalCount = ready.Count - systemCount;
+            string path;
+            using (var dialog = new SaveFileDialog
+            {
+                Title = "Save the mandatory pre-change backup",
+                Filter = "View backup (*.xml)|*.xml",
+                DefaultExt = "xml", AddExtension = true, OverwritePrompt = true,
+                FileName = "BulkViewBackup_" + entity + "_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".xml"
+            })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                path = dialog.FileName;
+                // The runner creates a new file only; an existing backup is never overwritten.
+                if (File.Exists(path)) { status.Text = "Choose a new backup filename. No changes made."; return; }
+            }
+            if (MessageBox.Show(this,
+                "Apply " + ready.Count + " ready changes to " + entity + "?\r\n\r\n" +
+                systemCount + " system views (unpublished), " + personalCount + " personal views (immediate).\r\n" +
+                "The backup will be created before any updates:\r\n" + path +
+                "\r\n\r\nViews changed since preview will be skipped. Individual updates may partially succeed.",
+                "Confirm bulk update", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            var repository = new CrmViewRepository(Service);
+            var generation = connectionGeneration;
+            SetBusy(true);
+            WorkAsync(new WorkAsyncInfo
+            {
+                Message = "Backing up and updating selected views...",
+                Work = (worker, e) =>
+                {
+                    var batch = ChangeBatch.FromPreview(repository.GetOrganizationId(), entity, ready);
+                    e.Result = ChangeBatchRunner.Apply(repository, batch, path);
+                },
+                PostWorkCallBack = e =>
+                {
+                    SetBusy(false);
+                    if (generation != connectionGeneration) return;
+                    if (e.Error != null) { ClearResults(); Error(e.Error); return; }
+                    ShowWriteResults((List<WriteResult>)e.Result, "Backup: " + path);
+                }
+            });
+        }
+
+        private void RestoreBackup()
+        {
+            if (busy || Service == null) return;
+            ChangeBatch batch;
+            using (var dialog = new OpenFileDialog { Title = "Choose a Bulk View Column Editor backup", Filter = "View backup (*.xml)|*.xml", CheckFileExists = true })
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                try { batch = ChangeBatch.Load(dialog.FileName); }
+                catch (Exception ex) { Error(ex); return; }
+            }
+            if (MessageBox.Show(this,
+                "Restore original definitions for " + batch.Changes.Count + " views of " + batch.EntityName +
+                "?\r\n\r\nThe backup must match the connected organization. Only views that still match the proposed definition will be restored. " +
+                "System views still require separate publication; personal views take effect immediately.",
+                "Confirm rollback", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            var repository = new CrmViewRepository(Service);
+            var generation = connectionGeneration;
+            SetBusy(true);
+            WorkAsync(new WorkAsyncInfo
+            {
+                Message = "Restoring original view definitions...",
+                Work = (worker, e) => e.Result = ChangeBatchRunner.Restore(repository, batch),
+                PostWorkCallBack = e =>
+                {
+                    SetBusy(false);
+                    if (generation != connectionGeneration) return;
+                    if (e.Error != null) { ClearResults(); Error(e.Error); return; }
+                    ShowWriteResults((List<WriteResult>)e.Result, "Restore completed. Reload views before preparing further changes.");
+                }
+            });
+        }
+
+        private void ShowWriteResults(List<WriteResult> results, string note)
+        {
+            ResetViews();
+            foreach (var result in results)
+            {
+                var row = changes.Rows.Add(result.Change.Name, result.Status, result.Detail);
+                changes.Rows[row].Tag = result;
+                if (result.Change.Type == "savedquery" && (result.Status == "Applied" || result.Status == "Restored" || result.Status == "Verify"))
+                    pendingSystemPublish.Add(result.Change.EntityName);
+            }
+            status.Text = string.Join(", ", results.GroupBy(r => r.Status).Select(g => g.Count() + " " + g.Key)) + ". " + note;
+            if (changes.Rows.Count > 0) changes.CurrentCell = changes.Rows[0].Cells[0];
+            ShowXml();
+            UpdateControls();
+        }
+
+        private void PublishSelectedEntity()
+        {
+            if (busy || Service == null || !(entities.SelectedItem is FieldChoice choice) ||
+                !pendingSystemPublish.Contains(choice.LogicalName)) return;
+            if (MessageBox.Show(this,
+                "Publish customizations for " + choice.LogicalName +
+                "?\r\n\r\nThis publishes ALL pending customizations for this entity, including unrelated changes made by other customizers. " +
+                "Only proceed if you have reviewed and coordinated publishing.",
+                "Confirm entity publication", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            var repository = new CrmViewRepository(Service);
+            var generation = connectionGeneration;
+            SetBusy(true);
+            WorkAsync(new WorkAsyncInfo
+            {
+                Message = "Publishing entity customizations...",
+                Work = (worker, e) => repository.PublishEntity(choice.LogicalName),
+                PostWorkCallBack = e =>
+                {
+                    SetBusy(false);
+                    if (generation != connectionGeneration) return;
+                    if (e.Error != null) { Error(e.Error); return; }
+                    pendingSystemPublish.Remove(choice.LogicalName);
+                    status.Text = "Entity customizations published. Reload views to verify.";
+                    UpdateControls();
+                }
+            });
         }
 
         private void SetSelection(bool value)
@@ -184,7 +331,7 @@ namespace BulkViewColumnEditor
         private void SetBusy(bool value) { busy = value; UpdateControls(); }
         private void Error(Exception ex) { status.Text = "Error: " + ex.Message; }
         private void ResetViews() { current = null; views.Rows.Clear(); attributes.DataSource = null; ClearResults(); }
-        private void ClearResults() { changes.Rows.Clear(); xmlPreview.Clear(); }
+        private void ClearResults() { pending.Clear(); changes.Rows.Clear(); xmlPreview.Clear(); apply.Enabled = false; }
         private void UpdateControls()
         {
             loadEntities.Enabled = !busy;
@@ -198,6 +345,9 @@ namespace BulkViewColumnEditor
             preview.Enabled = !busy && current != null && attributes.SelectedItem is FieldChoice;
             selectAll.Enabled = clearSelection.Enabled = !busy && current != null;
             views.Enabled = !busy;
+            apply.Enabled = !busy && Service != null && current != null && pending.Count > 0;
+            restore.Enabled = !busy && Service != null;
+            publish.Enabled = !busy && Service != null && entities.SelectedItem is FieldChoice selected && pendingSystemPublish.Contains(selected.LogicalName);
         }
 
         private static ComboBox DropDown() => new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };

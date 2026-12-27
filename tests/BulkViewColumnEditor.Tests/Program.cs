@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
+using System.IO;
 using System.Xml.Linq;
 using BulkViewColumnEditor;
 
@@ -46,6 +48,88 @@ internal static class Program
         var locked = Sample(); locked.Customizable = false;
         Check(Edit(EditOperation.Add, "telephone1", view: locked).Status == "Skipped", "reject non-customizable view");
         Check(Edit(EditOperation.Move, "emailaddress1", position: 100).Changed && Cells(Edit(EditOperation.Move, "emailaddress1", position: 100)).Last() == "emailaddress1", "clamp move to last");
+        TestWriteBatch();
         Console.WriteLine(count + " tests passed.");
+    }
+
+    private static void TestWriteBatch()
+    {
+        var org = Guid.NewGuid();
+        var source = Sample();
+        source.Id = Guid.NewGuid();
+        source.RecordType = "savedquery";
+        source.Name = "Test view";
+        var preview = Edit(EditOperation.Add, "telephone1", view: source);
+        var batch = ChangeBatch.FromPreview(org, "contact", new[] { preview });
+        var path = Path.Combine(Path.GetTempPath(), "BulkViewColumnEditor-test-" + Guid.NewGuid().ToString("N") + ".xml");
+        var blockedPath = Path.Combine(Path.GetTempPath(), "BulkViewColumnEditor-test-" + Guid.NewGuid().ToString("N") + ".xml");
+        try
+        {
+            var store = new FakeStore(org, source, path);
+            var results = ChangeBatchRunner.Apply(store, batch, path);
+            Check(File.Exists(path) && store.BackupWasPresent, "backup exists before first update");
+            Check(results.Single().Status == "Applied" && store.Writes == 1, "apply and verify intended change");
+            var loaded = ChangeBatch.Load(path);
+            Check(loaded.OrganizationId == org && loaded.Changes.Count == 1 &&
+                loaded.Changes[0].OriginalFetch == source.FetchXml && loaded.Changes[0].ProposedLayout == preview.LayoutXml,
+                "backup round-trip retains original and proposed definitions");
+            var restored = ChangeBatchRunner.Restore(store, loaded);
+            Check(restored.Single().Status == "Restored" && store.Writes == 2 &&
+                ChangeBatch.XmlMatch(store.Current.FetchXml, source.FetchXml) &&
+                ChangeBatch.XmlMatch(store.Current.LayoutXml, source.LayoutXml), "restore exact original view");
+            var already = ChangeBatchRunner.Restore(store, loaded);
+            Check(already.Single().Status == "Unchanged" && store.Writes == 2, "repeat restore is idempotent");
+            var wrong = new FakeStore(Guid.NewGuid(), source, path);
+            bool rejected = false; try { ChangeBatchRunner.Restore(wrong, loaded); } catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && wrong.Writes == 0, "reject backup for another organization");
+            var stale = new FakeStore(org, source, blockedPath);
+            stale.Current.LayoutXml = source.LayoutXml.Replace("width='200'", "width='250'");
+            var conflict = ChangeBatchRunner.Apply(stale, batch, blockedPath);
+            Check(conflict.Single().Status == "Conflict" && stale.Writes == 0, "do not overwrite stale preview");
+            rejected = false; try { ChangeBatchRunner.Apply(stale, batch, blockedPath); } catch (IOException) { rejected = true; }
+            Check(rejected && stale.Writes == 0, "existing backup is never overwritten, no writes");
+            store.Current.LayoutXml = preview.LayoutXml.Replace("width=\"150\"", "width=\"220\"");
+            store.Current.FetchXml = preview.FetchXml;
+            var rollbackConflict = ChangeBatchRunner.Restore(store, loaded);
+            Check(rollbackConflict.Single().Status == "Conflict" && store.Writes == 2, "rollback preserves later external edits");
+            Check(ChangeBatch.XmlMatch("<grid a='1' b='2'><row /></grid>", "<grid b='2' a='1'>\n<row/>\n</grid>"),
+                "structural comparison tolerates XML formatting and attribute order");
+            Check(!ChangeBatch.XmlMatch("<grid><cell name='a'/><cell name='b'/></grid>", "<grid><cell name='b'/><cell name='a'/></grid>"),
+                "structural comparison detects changed cell order");
+            var invalid = new FakeStore(org, source, path);
+            invalid.Current.Customizable = false;
+            Check(ChangeBatchRunner.Restore(invalid, loaded).Single().Status == "Skipped" && invalid.Writes == 0,
+                "do not restore non-customizable view");
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(blockedPath)) File.Delete(blockedPath);
+        }
+    }
+
+    private sealed class FakeStore : IViewStore
+    {
+        private readonly Guid id;
+        private readonly string backup;
+        public ViewDefinition Current { get; }
+        public int Writes { get; private set; }
+        public bool BackupWasPresent { get; private set; }
+        public FakeStore(Guid id, ViewDefinition source, string backup)
+        {
+            this.id = id; this.backup = backup;
+            Current = new ViewDefinition { Id = source.Id, RecordType = source.RecordType, Name = source.Name,
+                EntityName = source.EntityName, Customizable = source.Customizable, FetchXml = source.FetchXml, LayoutXml = source.LayoutXml };
+        }
+        public Guid GetOrganizationId() => id;
+        public ViewDefinition GetLatest(ViewChange change) => Current;
+        public void UpdateDefinition(ViewDefinition current, string fetchXml, string layoutXml)
+        {
+            BackupWasPresent = File.Exists(backup);
+            if (!BackupWasPresent) throw new InvalidOperationException("Backup is missing.");
+            Writes++;
+            Current.FetchXml = fetchXml;
+            Current.LayoutXml = layoutXml;
+        }
     }
 }

@@ -6,7 +6,7 @@ namespace BulkViewColumnEditor
 {
     [Export(typeof(IXrmToolBoxPlugin))]
     [ExportMetadata("Name", "Bulk View Column Editor")]
-    [ExportMetadata("Description", "Preview changes to columns across multiple Dynamics 365 views while preserving their filters and sorting.")]
+    [ExportMetadata("Description", "Preview and apply bulk column changes across Dynamics 365 views with backup and conflict checks.")]
     [ExportMetadata("BackgroundColor", "#123C52")]
     [ExportMetadata("PrimaryFontColor", "#FFFFFF")]
     [ExportMetadata("SecondaryFontColor", "#C8E9E4")]

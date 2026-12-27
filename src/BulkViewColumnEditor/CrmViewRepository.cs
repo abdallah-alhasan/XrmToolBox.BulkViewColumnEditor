@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Microsoft.Xrm.Sdk;
+using Microsoft.Crm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Messages;
 using Microsoft.Xrm.Sdk.Metadata;
 using Microsoft.Xrm.Sdk.Query;
@@ -25,8 +26,7 @@ namespace BulkViewColumnEditor
         public string PersonalViewWarning { get; set; }
     }
 
-    // Only read calls in the first development milestone.
-    internal sealed class CrmViewRepository
+    internal sealed class CrmViewRepository : IViewStore
     {
         private readonly IOrganizationService service;
         public CrmViewRepository(IOrganizationService service)
@@ -88,7 +88,9 @@ namespace BulkViewColumnEditor
             var results = new List<ViewDefinition>();
             while (true)
             {
-                var page = service.RetrieveMultiple(query);
+                var page = type == "savedquery"
+                    ? ((RetrieveUnpublishedMultipleResponse)service.Execute(new RetrieveUnpublishedMultipleRequest { Query = query })).EntityCollection
+                    : service.RetrieveMultiple(query);
                 foreach (var view in page.Entities)
                 {
                     var custom = view.GetAttributeValue<BooleanManagedProperty>("iscustomizable");
@@ -106,6 +108,46 @@ namespace BulkViewColumnEditor
                 query.PageInfo.PagingCookie = page.PagingCookie;
             }
             return results;
+        }
+
+        public Guid GetOrganizationId() => ((WhoAmIResponse)service.Execute(new WhoAmIRequest())).OrganizationId;
+
+        public ViewDefinition GetLatest(ViewChange change)
+        {
+            var columns = new ColumnSet("name", "fetchxml", "layoutxml", "returnedtypecode", "querytype", "statecode");
+            Entity view;
+            if (change.Type == "savedquery")
+            {
+                columns.AddColumn("iscustomizable");
+                view = ((RetrieveUnpublishedResponse)service.Execute(new RetrieveUnpublishedRequest
+                { Target = new EntityReference(change.Type, change.Id), ColumnSet = columns })).Entity;
+            }
+            else if (change.Type == "userquery") view = service.Retrieve(change.Type, change.Id, columns);
+            else throw new InvalidOperationException("Unsupported view type.");
+            var custom = view.GetAttributeValue<BooleanManagedProperty>("iscustomizable");
+            return new ViewDefinition
+            {
+                Id = view.Id, RecordType = view.LogicalName, Name = view.GetAttributeValue<string>("name"),
+                EntityName = view.GetAttributeValue<string>("returnedtypecode"), FetchXml = view.GetAttributeValue<string>("fetchxml"),
+                LayoutXml = view.GetAttributeValue<string>("layoutxml"), Customizable = (custom == null || custom.Value) &&
+                    view.GetAttributeValue<OptionSetValue>("statecode")?.Value == 0 && view.Contains("querytype") && view.GetAttributeValue<int>("querytype") == 0
+            };
+        }
+
+        public void UpdateDefinition(ViewDefinition current, string fetchXml, string layoutXml)
+        {
+            var update = new Entity(current.RecordType, current.Id);
+            if (!ChangeBatch.XmlMatch(current.FetchXml, fetchXml)) update["fetchxml"] = fetchXml;
+            if (!ChangeBatch.XmlMatch(current.LayoutXml, layoutXml)) update["layoutxml"] = layoutXml;
+            if (update.Attributes.Count > 0) service.Update(update);
+        }
+
+        public void PublishEntity(string entityName)
+        {
+            if (!ChangeBatch.ValidLogicalName(entityName)) throw new ArgumentException("Invalid entity logical name.");
+            var parameter = new System.Xml.Linq.XElement("importexportxml",
+                new System.Xml.Linq.XElement("entities", new System.Xml.Linq.XElement("entity", entityName)));
+            service.Execute(new PublishXmlRequest { ParameterXml = parameter.ToString(System.Xml.Linq.SaveOptions.DisableFormatting) });
         }
 
         private static string LabelOf(Label label, string fallback) =>

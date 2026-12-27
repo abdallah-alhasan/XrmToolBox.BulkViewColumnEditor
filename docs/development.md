@@ -1,38 +1,45 @@
 # Development and validation
 
-The first milestone is deliberately read-only. It loads metadata and active public and personal views (as permitted by the connected user), then computes and displays proposed XML changes without updating CRM.
+Version 0.2.0 adds explicitly confirmed CRM updates and backup-based restoration. Preview never writes to CRM.
 
 ## Build
 
-Requirements: Visual Studio 2022 or a compatible MSBuild/.NET SDK, .NET Framework 4.8 developer pack, and the XrmToolBox SDK NuGet package.
+Requirements: Visual Studio 2022 or compatible MSBuild/.NET SDK, .NET Framework 4.8 developer pack, and the XrmToolBox SDK NuGet package.
 
 From the repository root:
 
 ```powershell
-dotnet build src/BulkViewColumnEditor/BulkViewColumnEditor.csproj -c Release
+dotnet build BulkViewColumnEditor.sln -c Release
 dotnet run --project tests/BulkViewColumnEditor.Tests/BulkViewColumnEditor.Tests.csproj -c Release
 ```
 
-For offline development, reference an installed XrmToolBox directory instead of restoring its SDK:
+For local development without restoring the XrmToolBox SDK, reference an installed XrmToolBox directory:
 
 ```powershell
-dotnet build src/BulkViewColumnEditor/BulkViewColumnEditor.csproj -c Release "-p:XrmToolBoxHome=C:\path\to\XrmToolBox"
+dotnet build BulkViewColumnEditor.sln -c Release "-p:XrmToolBoxHome=C:\path\to\XrmToolBox"
 ```
 
-Only copy the plugin DLL, not the CRM SDK or XrmToolBox dependencies, into an appropriate XrmToolBox plugin folder. Restart XrmToolBox and select **Bulk View Column Editor**.
+Copy only the plugin DLL, not the CRM SDK or XrmToolBox dependencies, into the appropriate XrmToolBox plugin folder. Close/restart the application before replacing the DLL.
 
-## Integration test checklist
+## Live DEV validation checklist
 
-- Start XrmToolBox without a connection and open the tool.
-- Click Load entities; select a supported test environment if prompted.
-- Choose Contact and load views. Compare the list to active public and personal views accessible to the connected user.
-- Select several views that have different columns and filters.
-- Preview Add, Remove, Move and Resize. Compare the original and proposed XML.
-- Confirm no CRM changes were made.
-- Switch connections and confirm the old entity, view and preview data are cleared.
+1. Connect to a development environment. Open the tool and load entities, then load views.
+2. Choose a disposable test public view and preview adding a simple base-entity attribute. Review the proposed XML and ensure no changes were saved yet.
+3. Apply the ready change and select a **new** local backup filename. Verify a backup was created before the update and the tool reports Applied.
+4. Confirm the system view's unpublished definition changed in the CRM customization editor, not the published app view. Reload the tool and preview the same operation; it should report Unchanged.
+5. Restore the backup before publishing. Confirm Restored and verify the original definition is back.
+6. If permitted and coordinated with all customizers, test explicit entity publication in a dedicated test environment. It publishes ALL pending customizations for the selected entity; otherwise publish manually using the team's release process.
+7. Repeat with a disposable personal view. Personal views save immediately.
+8. Check add/remove/move/resize, existing columns, skipped views, shared personal views without edit rights, pagination and switching connections.
+9. Verify backup restoration refuses another organization and refuses a view changed after the original update.
+10. Test simulated failures with one or more views, and manually inspect any Verify status before retrying.
 
-## Next milestone
+## Persistence rules
 
-Enable explicit write-back only after integration testing, with pre-change export, stale-view detection, clear permission/error reporting, and a distinct publish decision. No CRM update/publish operation exists in the current build. Special system views, distinct/aggregate queries and complex alias cases need dedicated compatibility validation.
+- System views are loaded with RetrieveUnpublishedMultiple and re-read with RetrieveUnpublished before each write. Personal views use the normal retrieve messages.
+- Writes update only the XML properties that actually differ. Successful updates are re-read. There is no automatic publication.
+- Conflict checks compare both XML definitions structurally and preserve newer edits. They are not an atomic concurrency lock.
+- Backup files are created using CreateNew and flushed before any write calls; duplicate filenames abort the batch. The backup includes organization and view identifiers and both original and proposed definitions. Restore is intentionally conditional.
+- Preserve the backup even if an update fails or the outcome is uncertain. A Verify status requires manual investigation.
 
 Never store environment URLs, credentials, customer data or exported CRM definitions in this repository.

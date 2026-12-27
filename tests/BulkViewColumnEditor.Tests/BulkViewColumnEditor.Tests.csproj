@@ -8,5 +8,6 @@
   <ItemGroup>
     <Reference Include="System.Xml.Linq" />
     <Compile Include="../../src/BulkViewColumnEditor/ViewXmlEditor.cs" Link="ViewXmlEditor.cs" />
+    <Compile Include="../../src/BulkViewColumnEditor/ViewChangeSet.cs" Link="ViewChangeSet.cs" />
   </ItemGroup>
 </Project>
