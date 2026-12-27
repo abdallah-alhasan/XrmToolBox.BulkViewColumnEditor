@@ -57,7 +57,7 @@ namespace BulkViewColumnEditor
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 62));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(page);
-            var headline = new Label { Text = "Bulk View Column Editor  |  v0.4.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
+            var headline = new Label { Text = "Bulk View Column Editor  |  v" + typeof(EditorControl).Assembly.GetName().Version.ToString(3), Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
             page.Controls.Add(headline, 0, 0);
             entities.Width = 290;
             attributes.Width = 250;

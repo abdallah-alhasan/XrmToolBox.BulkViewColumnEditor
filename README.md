@@ -2,7 +2,7 @@
 
 An XrmToolBox plugin for bulk adding, removing, repositioning and resizing columns across Dynamics 365 views without replacing existing layouts, filters or sorting.
 
-**Development status:** v0.4.0, release-preparation build. The read-only preview was exercised in Dynamics 365 CE 9.1 on-premises; ordered template application and backup/restore have also been reported working in DEV. The latest usability features and Online compatibility still need live validation.
+**Version:** 1.0.0 release candidate. Dynamics 365 CE 9.1 on-premises DEV testing has been reported successful for bulk updates, backup/restore, and the v0.4 usability features. Dataverse Online integration testing is not yet confirmed. Test in your own development environment before use.
 
 ## Features
 
@@ -19,6 +19,15 @@ An XrmToolBox plugin for bulk adding, removing, repositioning and resizing colum
 - Check the latest saved definition before every write; stop an individual update if it has changed since preview.
 - Verify updates, report individual outcomes, and restore from a backup only when the current definition matches the proposed definition.
 - Save system views without automatic publication; explicit entity publication includes a warning about unrelated customizations.
+
+## Quick start
+
+1. Open Bulk View Column Editor in XrmToolBox and connect to a development organization.
+2. Load entities, select a table, and load its views. Select only the views you intend to modify.
+3. In **Column template**, choose Replace exact layout, Append missing columns, or Remove selected columns. Add and order the required fields and set their widths. Save the template if you need to reuse it.
+4. Preview the changes and review the visual comparison and per-view status. No CRM updates occur during preview.
+5. Select **Apply ready changes**, choose a new backup filename, and confirm the update. Review the results. Use **Restore backup** if a verified update must be reversed.
+6. Publish system view changes separately, following your organization's release process. The built-in entity publication command affects all pending customizations for that entity.
 
 ## Important limitations
 

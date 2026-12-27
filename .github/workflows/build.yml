@@ -12,6 +12,7 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event.repository.private == false }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -35,12 +36,4 @@ jobs:
       - name: Pack and validate local NuGet package
         shell: pwsh
         run: ./scripts/pack.ps1
-      - name: Upload test build and package
-        uses: actions/upload-artifact@v4
-        with:
-          name: BulkViewColumnEditor-validation
-          path: |
-            artifacts/*.nupkg
-            src/BulkViewColumnEditor/bin/Release/net48/AbdallahAlhasan.BulkViewColumnEditor.dll
-          if-no-files-found: error
-          retention-days: 7
+

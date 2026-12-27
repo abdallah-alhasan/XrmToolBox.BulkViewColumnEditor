@@ -1,6 +1,6 @@
 # Development and validation
 
-Version 0.4.0 adds portable template files, visual before/after comparison and CSV result export on top of ordered templates and explicitly confirmed CRM updates and backup-based restoration. Preview never writes to CRM.
+Version 1.0.0 is the first public release candidate. It includes portable templates, visual before/after comparison, CSV result export, ordered templates and explicitly confirmed CRM updates and backup-based restoration. Preview never writes to CRM.
 
 ## Build
 
