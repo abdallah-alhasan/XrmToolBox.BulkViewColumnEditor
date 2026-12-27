@@ -21,8 +21,14 @@ namespace BulkViewColumnEditor
         private readonly Button loadEntities = new Button { Text = "Load entities", AutoSize = true };
         private readonly Button loadViews = new Button { Text = "Load views", AutoSize = true };
         private readonly Button selectAll = new Button { Text = "Select all", AutoSize = true };
+        private readonly Button selectSystem = new Button { Text = "Select system views", AutoSize = true };
         private readonly Button clearSelection = new Button { Text = "Clear", AutoSize = true };
         private readonly Button preview = new Button { Text = "Preview changes", AutoSize = true };
+        private readonly Button previewTemplate = new Button { Text = "Preview template", AutoSize = true };
+        private readonly TemplateControl templateEditor = new TemplateControl();
+        private readonly TabControl editorTabs = new TabControl { Dock = DockStyle.Fill };
+        private readonly TabPage templateTab = new TabPage("Column template");
+        private readonly TabPage singleTab = new TabPage("Single column");
         private readonly Button apply = new Button { Text = "Apply ready changes", AutoSize = true };
         private readonly Button restore = new Button { Text = "Restore backup", AutoSize = true };
         private readonly Button publish = new Button { Text = "Publish entity...", AutoSize = true };
@@ -42,27 +48,36 @@ namespace BulkViewColumnEditor
             var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(8) };
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            page.RowStyles.Add(new RowStyle(SizeType.Absolute, 255));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
             page.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             Controls.Add(page);
-            var headline = new Label { Text = "Bulk View Column Editor  |  v0.2.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
+            var headline = new Label { Text = "Bulk View Column Editor  |  v0.3.0", Font = new Font(Font.FontFamily, 13, FontStyle.Bold), AutoSize = true, Padding = new Padding(0, 4, 0, 8) };
             page.Controls.Add(headline, 0, 0);
             entities.Width = 290;
             attributes.Width = 250;
             operations.Width = 104;
             operations.DataSource = Enum.GetValues(typeof(EditOperation));
-            page.Controls.Add(Bar(loadEntities, Caption("Entity"), entities, loadViews, selectAll, clearSelection), 0, 1);
-            page.Controls.Add(Bar(Caption("Column"), attributes, Caption("Operation"), operations,
-                Caption("Width (px)"), width, Caption("Position (0 = last)"), position, preview), 0, 2);
+            page.Controls.Add(Bar(loadEntities, Caption("Entity"), entities, loadViews, selectAll, selectSystem, clearSelection), 0, 1);
+            templateTab.Controls.Add(templateEditor);
+            singleTab.Controls.Add(Bar(Caption("Column"), attributes, Caption("Operation"), operations,
+                Caption("Width (px)"), width, Caption("Position (0 = last)"), position, preview));
+            editorTabs.TabPages.AddRange(new[] { templateTab, singleTab });
+            editorTabs.SelectedTab = templateTab;
+            page.Controls.Add(editorTabs, 0, 2);
+            editorTabs.SelectedIndexChanged += (s, e) =>
+            {
+                page.RowStyles[2].Height = editorTabs.SelectedTab == templateTab ? 255 : 90;
+                ClearResults(); UpdateControls();
+            };
             views.Columns.Add(new DataGridViewCheckBoxColumn { Name = "Use", HeaderText = "", Width = 35, ReadOnly = false });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View name", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Type", Width = 95, ReadOnly = true });
             views.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Editable", Width = 80, ReadOnly = true });
             views.CurrentCellDirtyStateChanged += (s, e) => { if (views.IsCurrentCellDirty) views.CommitEdit(DataGridViewDataErrorContexts.Commit); };
-            page.Controls.Add(Bar(apply, restore, publish, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
+            page.Controls.Add(Bar(previewTemplate, apply, restore, publish, Caption("System views are saved unpublished; personal views take effect immediately.")), 0, 3);
             page.Controls.Add(views, 0, 4);
             changes.ReadOnly = true;
             changes.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "View", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill });
@@ -78,8 +93,11 @@ namespace BulkViewColumnEditor
             loadViews.Click += (s, e) => ExecuteMethod(ReadViews);
             entities.SelectedIndexChanged += (s, e) => { ResetViews(); UpdateControls(); };
             selectAll.Click += (s, e) => SetSelection(true);
+            selectSystem.Click += (s, e) => { foreach (DataGridViewRow row in views.Rows) if (!row.Cells[0].ReadOnly) row.Cells[0].Value = ((ViewDefinition)row.Tag).RecordType == "savedquery"; ClearResults(); };
             clearSelection.Click += (s, e) => SetSelection(false);
             preview.Click += (s, e) => Preview();
+            previewTemplate.Click += (s, e) => PreviewOrderedTemplate();
+            templateEditor.TemplateChanged += (s, e) => ClearResults();
             apply.Click += (s, e) => ExecuteMethod(ApplyPreview);
             restore.Click += (s, e) => ExecuteMethod(RestoreBackup);
             publish.Click += (s, e) => ExecuteMethod(PublishSelectedEntity);
@@ -128,7 +146,7 @@ namespace BulkViewColumnEditor
         private void ReadViews()
         {
             if (busy || Service == null || !(entities.SelectedItem is FieldChoice choice)) return;
-            ResetViews();
+            ResetViews(false);
             var repository = new CrmViewRepository(Service);
             var generation = connectionGeneration;
             SetBusy(true);
@@ -143,13 +161,14 @@ namespace BulkViewColumnEditor
                     if (e.Error != null) { Error(e.Error); return; }
                     current = (EntityViews)e.Result;
                     attributes.DataSource = current.Fields;
+                    templateEditor.SetFields(current.Fields, true);
                     foreach (var view in current.Views)
                     {
                         var index = views.Rows.Add(false, view.Name, view.RecordType == "savedquery" ? "System" : "Personal", view.Customizable ? "Yes" : "No");
                         views.Rows[index].Tag = view;
                         views.Rows[index].Cells[0].ReadOnly = !view.Customizable;
                     }
-                    status.Text = current.Views.Count + " views loaded. Select views and preview changes. " + current.PersonalViewWarning;
+                    status.Text = current.Views.Count + " views loaded. Configure a template, select views, and preview. " + current.PersonalViewWarning;
                     UpdateControls();
                 }
             });
@@ -166,6 +185,28 @@ namespace BulkViewColumnEditor
             var operation = (EditOperation)operations.SelectedItem;
             var results = chosen.Select(v => ViewXmlEditor.Preview(v, field.LogicalName, operation,
                 (int)width.Value, (int)position.Value, current.PrimaryId, current.PrimaryName)).ToList();
+            RenderPreview(results);
+        }
+
+        private void PreviewOrderedTemplate()
+        {
+            if (current == null || busy) return;
+            views.EndEdit();
+            ClearResults();
+            var chosen = views.Rows.Cast<DataGridViewRow>()
+                .Where(r => Equals(r.Cells[0].Value, true)).Select(r => (ViewDefinition)r.Tag).ToList();
+            if (chosen.Count == 0) { status.Text = "Select at least one view."; return; }
+            List<TemplateColumn> columns;
+            try { columns = templateEditor.Snapshot(); }
+            catch (Exception ex) { Error(ex); return; }
+            if (columns.Count == 0) { status.Text = "Choose at least one template column; empty layouts are not allowed."; return; }
+            var results = chosen.Select(v => ViewXmlEditor.PreviewTemplate(v, columns, templateEditor.Mode,
+                templateEditor.KeepWidths, current.PrimaryId, current.PrimaryName)).ToList();
+            RenderPreview(results);
+        }
+
+        private void RenderPreview(List<EditResult> results)
+        {
             pending = results.Where(r => r.Changed).ToList();
             foreach (var result in results)
             {
@@ -279,7 +320,7 @@ namespace BulkViewColumnEditor
 
         private void ShowWriteResults(List<WriteResult> results, string note)
         {
-            ResetViews();
+            ResetViews(false);
             foreach (var result in results)
             {
                 var row = changes.Rows.Add(result.Change.Name, result.Status, result.Detail);
@@ -330,7 +371,7 @@ namespace BulkViewColumnEditor
 
         private void SetBusy(bool value) { busy = value; UpdateControls(); }
         private void Error(Exception ex) { status.Text = "Error: " + ex.Message; }
-        private void ResetViews() { current = null; views.Rows.Clear(); attributes.DataSource = null; ClearResults(); }
+        private void ResetViews(bool clearTemplate = true) { current = null; views.Rows.Clear(); attributes.DataSource = null; if (clearTemplate) templateEditor.SetFields(new List<FieldChoice>(), false); ClearResults(); }
         private void ClearResults() { pending.Clear(); changes.Rows.Clear(); xmlPreview.Clear(); apply.Enabled = false; }
         private void UpdateControls()
         {
@@ -343,7 +384,11 @@ namespace BulkViewColumnEditor
             width.Enabled = !busy && current != null && (op == EditOperation.Add || op == EditOperation.Resize);
             position.Enabled = !busy && current != null && (op == EditOperation.Add || op == EditOperation.Move);
             preview.Enabled = !busy && current != null && attributes.SelectedItem is FieldChoice;
-            selectAll.Enabled = clearSelection.Enabled = !busy && current != null;
+            templateEditor.Enabled = !busy && current != null;
+            editorTabs.Enabled = !busy;
+            previewTemplate.Visible = editorTabs.SelectedTab == templateTab;
+            previewTemplate.Enabled = !busy && current != null && editorTabs.SelectedTab == templateTab;
+            selectAll.Enabled = selectSystem.Enabled = clearSelection.Enabled = !busy && current != null;
             views.Enabled = !busy;
             apply.Enabled = !busy && Service != null && current != null && pending.Count > 0;
             restore.Enabled = !busy && Service != null;

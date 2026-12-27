@@ -9,6 +9,13 @@ using System.Xml.Linq;
 namespace BulkViewColumnEditor
 {
     public enum EditOperation { Add, Remove, Move, Resize }
+    public enum TemplateMode { ReplaceExact, AppendMissing, RemoveSelected }
+
+    public sealed class TemplateColumn
+    {
+        public string LogicalName { get; set; }
+        public int Width { get; set; } = 150;
+    }
 
     public sealed class ViewDefinition
     {
@@ -135,6 +142,102 @@ namespace BulkViewColumnEditor
             {
                 return Skip(result, "Invalid or unsupported XML.");
             }
+        }
+
+        // Transform only the selected view's own projection and grid cells. This never
+        // copies another view's filters, joins or sort order.
+        public static EditResult PreviewTemplate(ViewDefinition view, IEnumerable<TemplateColumn> columns,
+            TemplateMode mode, bool keepExistingWidths, string primaryId, string primaryName)
+        {
+            if (view == null) throw new ArgumentNullException(nameof(view));
+            var result = new EditResult { Original = view, FetchXml = view.FetchXml, LayoutXml = view.LayoutXml };
+            var template = (columns ?? Enumerable.Empty<TemplateColumn>()).ToList();
+            if (template.Count == 0) return Skip(result, "Choose at least one template column. An empty layout is not allowed.");
+            if (template.Any(c => c == null || !ChangeBatch.ValidLogicalName(c.LogicalName) || c.Width < 20 || c.Width > 1000) ||
+                template.Select(c => c.LogicalName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != template.Count)
+                return Skip(result, "Template contains invalid or duplicate columns.");
+            if (!view.Customizable) return Skip(result, "View is not customizable.");
+            if (!Enum.IsDefined(typeof(TemplateMode), mode)) return Skip(result, "Unsupported template mode.");
+            try
+            {
+                var fetch = ReadXml(view.FetchXml);
+                var layout = ReadXml(view.LayoutXml);
+                if (fetch.Root == null || fetch.Root.Name != "fetch" || layout.Root == null || layout.Root.Name != "grid")
+                    return Skip(result, "Unsupported FetchXML or layout format.");
+                if (IsTrue(fetch.Root.Attribute("aggregate"))) return Skip(result, "Aggregate views require individual review.");
+                if (fetch.Root.Elements("entity").Count() != 1 || layout.Root.Elements("row").Count() != 1)
+                    return Skip(result, "Expected one root entity and one grid row.");
+                var entity = fetch.Root.Element("entity");
+                var row = layout.Root.Element("row");
+                if (!Same((string)entity.Attribute("name"), view.EntityName))
+                    return Skip(result, "View's root entity does not match the selected entity.");
+                var oldCells = row.Elements("cell").ToList();
+                var oldNames = oldCells.Select(cell => (string)cell.Attribute("name")).ToList();
+                if (oldNames.Any(string.IsNullOrWhiteSpace) || oldNames.Distinct(StringComparer.OrdinalIgnoreCase).Count() != oldNames.Count)
+                    return Skip(result, "Invalid or duplicate layout cells require individual review.");
+                var wanted = new HashSet<string>(template.Select(t => t.LogicalName), StringComparer.OrdinalIgnoreCase);
+                var existing = oldCells.ToDictionary(x => (string)x.Attribute("name"), StringComparer.OrdinalIgnoreCase);
+                var removedCells = mode == TemplateMode.ReplaceExact
+                    ? oldNames.Where(n => !wanted.Contains(n)).ToList()
+                    : mode == TemplateMode.RemoveSelected ? oldNames.Where(wanted.Contains).ToList() : new List<string>();
+                if (removedCells.Any(n => Same(n, primaryId) || Same(n, primaryName) ||
+                    Same(n, (string)row.Attribute("id")) || Same(n, (string)layout.Root.Attribute("jump"))))
+                    return Skip(result, "Template excludes an existing identity/navigation column. Include it in the template.");
+                var next = new List<XElement>();
+                var addedProjections = 0;
+
+                if (mode == TemplateMode.RemoveSelected)
+                    next.AddRange(oldCells.Where(cell => !wanted.Contains((string)cell.Attribute("name"))).Select(cell => new XElement(cell)));
+                else
+                {
+                    if (mode == TemplateMode.AppendMissing) next.AddRange(oldCells.Select(cell => new XElement(cell)));
+                    foreach (var column in template)
+                    {
+                        bool hasCell = existing.TryGetValue(column.LogicalName, out var old);
+                        if (mode == TemplateMode.AppendMissing && hasCell) continue;
+                        var direct = entity.Elements("attribute").Where(a => Same((string)a.Attribute("name"), column.LogicalName)).ToList();
+                        var aliasCollision = fetch.Descendants("attribute").Any(a =>
+                            Same((string)a.Attribute("alias"), column.LogicalName) &&
+                            (a.Parent != entity || !Same((string)a.Attribute("name"), column.LogicalName)));
+                        if (aliasCollision || direct.Any(a => a.Attribute("alias") != null))
+                            return Skip(result, "Ambiguous attribute alias for " + column.LogicalName + ".");
+                        if (direct.Count == 0 && !entity.Elements("all-attributes").Any())
+                        {
+                            // Distinct row sets may change if another attribute is projected.
+                            // Layout-only replacements remain safe for distinct queries.
+                            if (IsTrue(fetch.Root.Attribute("distinct")))
+                                return Skip(result, "Distinct view needs a new projected attribute (" + column.LogicalName + "). Review separately.");
+                            var attribute = new XElement("attribute", new XAttribute("name", column.LogicalName));
+                            var last = entity.Elements("attribute").LastOrDefault();
+                            if (last != null) last.AddAfterSelf(attribute); else entity.AddFirst(attribute);
+                            addedProjections++;
+                        }
+                        var cell = hasCell ? new XElement(old) : new XElement("cell", new XAttribute("name", column.LogicalName));
+                        if (!hasCell || !keepExistingWidths || cell.Attribute("width") == null)
+                            cell.SetAttributeValue("width", column.Width.ToString(CultureInfo.InvariantCulture));
+                        next.Add(cell);
+                    }
+                }
+                if (next.Count == 0) return Skip(result, "An empty layout is not allowed.");
+                var newNames = next.Select(cell => (string)cell.Attribute("name")).ToList();
+                if (oldCells.Count == next.Count && oldCells.Zip(next, (a, b) => XNode.DeepEquals(a, b)).All(equal => equal) && addedProjections == 0)
+                    return NoChange(result, "View already matches the requested template operation.");
+
+                // Preserve grid/row attributes and every existing cell's optional presentation
+                // metadata; replace only the cell sequence. Leave removed display attributes
+                // projected in FetchXML to avoid changing sorting/filtering/relationship behavior.
+                if (oldCells.Count > 0) oldCells[0].AddBeforeSelf(next);
+                else row.Add(next);
+                foreach (var cell in oldCells) cell.Remove();
+                if (addedProjections > 0) result.FetchXml = fetch.ToString(SaveOptions.DisableFormatting);
+                result.LayoutXml = layout.ToString(SaveOptions.DisableFormatting);
+                result.Status = "Ready";
+                var addedCells = newNames.Count(n => !existing.ContainsKey(n));
+                result.Detail = next.Count + " columns; +" + addedCells + " added, -" + removedCells.Count +
+                    " removed; " + addedProjections + " new FetchXML attributes. Existing filters and sorting retained.";
+                return result;
+            }
+            catch (XmlException) { return Skip(result, "Invalid or unsupported XML."); }
         }
 
         private static XDocument ReadXml(string text)

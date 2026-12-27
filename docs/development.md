@@ -1,6 +1,6 @@
 # Development and validation
 
-Version 0.2.0 adds explicitly confirmed CRM updates and backup-based restoration. Preview never writes to CRM.
+Version 0.3.0 adds ordered multicolumn templates on top of explicitly confirmed CRM updates and backup-based restoration. Preview never writes to CRM.
 
 ## Build
 
@@ -24,13 +24,13 @@ Copy only the plugin DLL, not the CRM SDK or XrmToolBox dependencies, into the a
 ## Live DEV validation checklist
 
 1. Connect to a development environment. Open the tool and load entities, then load views.
-2. Choose a disposable test public view and preview adding a simple base-entity attribute. Review the proposed XML and ensure no changes were saved yet.
+2. Choose disposable test public views. In the Column template tab, use Replace exact layout, Append missing columns, or Remove selected columns. Add several fields or paste one display/logical name per line; reorder and set widths as necessary. The Clear template button clears the editor only. Preview the template; confirm each view's order, original filters and sorting, and no CRM changes.
 3. Apply the ready change and select a **new** local backup filename. Verify a backup was created before the update and the tool reports Applied.
 4. Confirm the system view's unpublished definition changed in the CRM customization editor, not the published app view. Reload the tool and preview the same operation; it should report Unchanged.
 5. Restore the backup before publishing. Confirm Restored and verify the original definition is back.
 6. If permitted and coordinated with all customizers, test explicit entity publication in a dedicated test environment. It publishes ALL pending customizations for the selected entity; otherwise publish manually using the team's release process.
 7. Repeat with a disposable personal view. Personal views save immediately.
-8. Check add/remove/move/resize, existing columns, skipped views, shared personal views without edit rights, pagination and switching connections.
+8. Check exact replacement, bulk append/remove, per-column widths, paste matching, single-column operations, existing columns, skipped views, shared personal views without edit rights, pagination and switching connections.
 9. Verify backup restoration refuses another organization and refuses a view changed after the original update.
 10. Test simulated failures with one or more views, and manually inspect any Verify status before retrying.
 

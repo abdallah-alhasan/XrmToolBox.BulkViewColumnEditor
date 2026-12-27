@@ -49,7 +49,65 @@ internal static class Program
         Check(Edit(EditOperation.Add, "telephone1", view: locked).Status == "Skipped", "reject non-customizable view");
         Check(Edit(EditOperation.Move, "emailaddress1", position: 100).Changed && Cells(Edit(EditOperation.Move, "emailaddress1", position: 100)).Last() == "emailaddress1", "clamp move to last");
         TestWriteBatch();
+        TestTemplate();
         Console.WriteLine(count + " tests passed.");
+    }
+
+    private static void TestTemplate()
+    {
+        var names = new[] { "fullname", "eventdate", "company", "statuscode", "createdon", "activity", "region",
+            "management", "ownerid", "department", "description", "incidentdescription", "technicaldetails", "station", "stationtext" };
+        var template = names.Select(n => new TemplateColumn { LogicalName = n, Width = 180 }).ToList();
+        var exact = ViewXmlEditor.PreviewTemplate(Sample(), template, TemplateMode.ReplaceExact, true, "contactid", "fullname");
+        Check(exact.Changed && Cells(exact).SequenceEqual(names) && Cells(exact).Length == 15, "exact ordered 15-column template");
+        var oldEntity = XElement.Parse(Fetch).Element("entity");
+        var newEntity = XElement.Parse(exact.FetchXml).Element("entity");
+        Check(XNode.DeepEquals(oldEntity.Element("order"), newEntity.Element("order")) &&
+            XNode.DeepEquals(oldEntity.Element("filter"), newEntity.Element("filter")) &&
+            XNode.DeepEquals(oldEntity.Element("link-entity"), newEntity.Element("link-entity")),
+            "template preserves view-specific sorting, filter and link entities");
+        Check(newEntity.Elements("attribute").Any(a => (string)a.Attribute("name") == "emailaddress1") &&
+            !Cells(exact).Contains("emailaddress1"), "extra display column removed without deleting existing projection");
+        Check((string)XElement.Parse(exact.LayoutXml).Descendants("cell").First().Attribute("width") == "200",
+            "template keeps existing width when requested");
+        var fixedWidth = ViewXmlEditor.PreviewTemplate(Sample(), template, TemplateMode.ReplaceExact, false, "contactid", "fullname");
+        Check(XElement.Parse(fixedWidth.LayoutXml).Descendants("cell").All(a => (string)a.Attribute("width") == "180"),
+            "template standardizes all widths when requested");
+        var secondFetch = Fetch.Replace("attribute='fullname'/><filter", "attribute='emailaddress1'/><filter").Replace("value='0'", "value='1'");
+        var another = ViewXmlEditor.PreviewTemplate(Sample(fetch: secondFetch), template, TemplateMode.ReplaceExact, true, "contactid", "fullname");
+        Check(another.Changed && Cells(another).SequenceEqual(names) &&
+            XNode.DeepEquals(XElement.Parse(secondFetch).Element("entity").Element("filter"), XElement.Parse(another.FetchXml).Element("entity").Element("filter")) &&
+            XNode.DeepEquals(XElement.Parse(secondFetch).Element("entity").Element("order"), XElement.Parse(another.FetchXml).Element("entity").Element("order")),
+            "same ordered template applied to second view with different query");
+        var repeat = ViewXmlEditor.PreviewTemplate(Sample(fetch: exact.FetchXml, layout: exact.LayoutXml), template, TemplateMode.ReplaceExact, true, "contactid", "fullname");
+        Check(repeat.Status == "Unchanged", "exact template is idempotent");
+        var appendCols = new[] { "emailaddress1", "telephone1", "createdon" }.Select(n => new TemplateColumn { LogicalName = n }).ToList();
+        var appended = ViewXmlEditor.PreviewTemplate(Sample(), appendCols, TemplateMode.AppendMissing, true, "contactid", "fullname");
+        Check(appended.Changed && Cells(appended).SequenceEqual(new[] { "fullname", "emailaddress1", "parent.name", "telephone1", "createdon" }),
+            "bulk append missing columns without changing old order");
+        var removeCols = new[] { "emailaddress1", "missing" }.Select(n => new TemplateColumn { LogicalName = n }).ToList();
+        var removed = ViewXmlEditor.PreviewTemplate(Sample(), removeCols, TemplateMode.RemoveSelected, true, "contactid", "fullname");
+        Check(removed.Changed && Cells(removed).SequenceEqual(new[] { "fullname", "parent.name" }) && removed.FetchXml == Fetch,
+            "bulk remove selected columns only");
+        var protectedCols = new[] { new TemplateColumn { LogicalName = "fullname" }, new TemplateColumn { LogicalName = "emailaddress1" } };
+        Check(ViewXmlEditor.PreviewTemplate(Sample(), protectedCols, TemplateMode.RemoveSelected, true, "contactid", "fullname").Status == "Skipped",
+            "bulk removal protects primary/navigation field");
+        Check(ViewXmlEditor.PreviewTemplate(Sample(), new TemplateColumn[0], TemplateMode.ReplaceExact, true, "contactid", "fullname").Status == "Skipped",
+            "reject empty template");
+        Check(ViewXmlEditor.PreviewTemplate(Sample(), template.Skip(1), TemplateMode.ReplaceExact, true, "contactid", "fullname").Status == "Skipped",
+            "exact replacement cannot silently remove navigation field");
+        Check(ViewXmlEditor.PreviewTemplate(Sample(), template.Concat(template.Take(1)), TemplateMode.ReplaceExact, true, "contactid", "fullname").Status == "Skipped",
+            "reject duplicate columns");
+        var distinctFetch = Fetch.Replace("<fetch>", "<fetch distinct='true'>");
+        Check(ViewXmlEditor.PreviewTemplate(Sample(fetch: distinctFetch), template, TemplateMode.ReplaceExact, true, "contactid", "fullname").Status == "Skipped",
+            "distinct view cannot gain unprojected attributes automatically");
+        var distinctLayoutOnly = ViewXmlEditor.PreviewTemplate(Sample(fetch: distinctFetch), protectedCols, TemplateMode.ReplaceExact, true, "contactid", "fullname");
+        Check(distinctLayoutOnly.Changed && distinctLayoutOnly.FetchXml == distinctFetch && Cells(distinctLayoutOnly).SequenceEqual(new[] { "fullname", "emailaddress1" }),
+            "distinct view can use safe layout-only template");
+        var cellMeta = Layout.Replace("name='fullname' width='200'", "name='fullname' width='200' disableSorting='1'");
+        var preserved = ViewXmlEditor.PreviewTemplate(Sample(layout: cellMeta), template, TemplateMode.ReplaceExact, false, "contactid", "fullname");
+        Check((string)XElement.Parse(preserved.LayoutXml).Descendants("cell").First().Attribute("disableSorting") == "1",
+            "preserve existing cell presentation attributes");
     }
 
     private static void TestWriteBatch()
