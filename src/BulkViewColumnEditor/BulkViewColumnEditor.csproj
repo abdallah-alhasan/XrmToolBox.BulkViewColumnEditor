@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>AbdallahAlhasan.BulkViewColumnEditor</AssemblyName>
+    <RootNamespace>BulkViewColumnEditor</RootNamespace>
+    <Version>1.0.0</Version>
+    <Company>Abdallah Alhasan</Company>
+    <Description>Build ordered column templates and apply them to multiple views across Dynamics 365 views.</Description>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.ComponentModel.Composition" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="System.ServiceModel" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(XrmToolBoxHome)' == ''">
+    <PackageReference Include="XrmToolBoxPackage" Version="1.2025.10.74" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(XrmToolBoxHome)' != ''">
+    <Reference Include="XrmToolBox.Extensibility"><HintPath>$(XrmToolBoxHome)\XrmToolBox.Extensibility.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.Xrm.Sdk"><HintPath>$(XrmToolBoxHome)\Microsoft.Xrm.Sdk.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="Microsoft.Crm.Sdk.Proxy"><HintPath>$(XrmToolBoxHome)\Microsoft.Crm.Sdk.Proxy.dll</HintPath><Private>false</Private></Reference>
+    <Reference Include="McTools.Xrm.Connection"><HintPath>$(XrmToolBoxHome)\McTools.Xrm.Connection.dll</HintPath><Private>false</Private></Reference>
+  </ItemGroup>
+</Project>

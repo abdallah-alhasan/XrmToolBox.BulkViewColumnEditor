@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<package>
+  <metadata>
+    <id>AbdallahAlhasan.BulkViewColumnEditor</id>
+    <version>$version$</version>
+    <title>Bulk View Column Editor for XrmToolBox</title>
+    <authors>Abdallah Alhasan</authors>
+    <description>Apply reusable ordered column templates to multiple Dynamics 365 views, with preview, backups, conditional restoration, conflict checks, and explicit publishing.</description>
+    <summary>Bulk replace, append, or remove view columns without copying another view's filters or sorting.</summary>
+    <projectUrl>https://github.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor</projectUrl>
+    <repository type="git" url="https://github.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor.git" />
+    <license type="expression">MIT</license>
+    <icon>icon.png</icon>
+    <iconUrl>https://raw.githubusercontent.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor/main/assets/icon.png</iconUrl>
+    <readme>README.md</readme>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <releaseNotes>Initial release: ordered column templates, bulk replace/append/remove, visual layout comparison, CSV results, mandatory backups, conditional restore, explicit publication and a scrollable layout for smaller windows. Verify in a development environment; Dataverse Online live compatibility not yet confirmed.</releaseNotes>
+    <copyright>Copyright 2026 Abdallah Alhasan</copyright>
+    <tags>XrmToolBox Dynamics365 Dataverse CRM Views Customization</tags>
+    <dependencies>
+      <group targetFramework=".NETFramework4.8">
+        <dependency id="XrmToolBox" version="[1.2025.10.74,)" />
+      </group>
+    </dependencies>
+  </metadata>
+  <files>
+    <file src="src/BulkViewColumnEditor/bin/Release/net48/AbdallahAlhasan.BulkViewColumnEditor.dll" target="lib/net48/Plugins" />
+    <file src="assets/icon.png" target="" />
+    <file src="README.md" target="" />
+  </files>
+</package>

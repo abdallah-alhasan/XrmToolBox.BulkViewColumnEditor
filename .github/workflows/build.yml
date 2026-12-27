@@ -1,0 +1,39 @@
+name: Windows build and validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore SDK packages
+        run: dotnet restore BulkViewColumnEditor.sln
+      - name: Build Release
+        run: dotnet build BulkViewColumnEditor.sln -c Release --no-restore -m:1
+      - name: Run automated tests
+        shell: pwsh
+        run: |
+          & ./tests/BulkViewColumnEditor.Tests/bin/Release/net48/BulkViewColumnEditor.Tests.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Pack and validate local NuGet package
+        shell: pwsh
+        run: ./scripts/pack.ps1
+
