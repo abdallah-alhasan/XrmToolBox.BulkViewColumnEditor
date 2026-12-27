@@ -1,8 +1,8 @@
 # Bulk View Column Editor
 
-An XrmToolBox plugin for bulk adding, removing, repositioning and resizing columns across Dynamics 365 views without replacing existing layouts, filters or sorting.
+An XrmToolBox plugin for bulk adding, removing, repositioning and resizing columns across Dynamics 365 views while preserving each view's filters, sorting and existing relationships.
 
-**Version:** 1.0.0 release candidate. Dynamics 365 CE 9.1 on-premises DEV testing has been reported successful for bulk updates, backup/restore, and the v0.4 usability features. Dataverse Online integration testing is not yet confirmed. Test in your own development environment before use.
+**Version:** 1.0.0. Tested in a Dynamics 365 CE 9.1 on-premises development environment, including bulk updates, backup/restore, disconnected connection prompts and window resizing. Local validation passed 56 logic tests and 70 WinForms layout checks; hosted CI and live Dataverse Online integration remain unverified. Test in your own development environment before use.
 
 ## Features
 
@@ -38,8 +38,9 @@ An XrmToolBox plugin for bulk adding, removing, repositioning and resizing colum
 - Backups contain CRM view configuration; keep them in an appropriate secure location and never commit them to source control.
 - Aggregate and special system views require individual review. Distinct views may use layout-only templates, but adding new FetchXML projections is skipped.
 
-See [development and validation](docs/development.md) for build instructions and the integration test checklist; [release preparation](docs/release.md) explains local NuGet packaging and approval gates.
+See [development and validation](https://github.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor/blob/main/docs/development.md) for build instructions and the integration test checklist; [release preparation](https://github.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor/blob/main/docs/release.md) explains local NuGet packaging and approval gates.
 
 ## Author and license
 
-Abdallah Alhasan. Licensed under the [MIT License](LICENSE).
+Abdallah Alhasan. Licensed under the [MIT License](https://github.com/abdallah-alhasan/XrmToolBox.BulkViewColumnEditor/blob/main/LICENSE).
+
